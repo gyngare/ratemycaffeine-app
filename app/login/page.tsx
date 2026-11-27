@@ -1,41 +1,47 @@
-"use client";
-import { Button } from "@/components/ui/button";
-import { signIn } from "next-auth/react";
+import type { Metadata } from "next";
+import Image from "next/image";
+import { redirect } from "next/navigation";
+import { CheckIcon } from "@phosphor-icons/react/ssr";
+import { currentEmail } from "@/lib/auth";
+import BackLink from "@/components/site/back-link";
+import SignInButton from "./sign-in-button";
 
-export default function Login() {
-  const handleSignin = async () => {
-    await signIn("google", {
-      callbackUrl: "/",
-    });
-  };
+export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
+
+const safeNext = (v: string | string[] | undefined) =>
+  typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : "/cafes";
+
+export default async function Login({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const next = safeNext((await searchParams).next);
+  if (await currentEmail()) redirect(next);
 
   return (
-    <div className="flex min-h-screen">
-      {/* Left */}
-      <div className="flex-1 p-10 flex flex-col justify-center">
-        <div className="shadow-lg max-w-[500px] ml-20 p-8 bg-[#2c2c2c] rounded-lg">
-          <div className="text-xl font-medium">
-            Hi, Welcome to ratemycaffeine.com!
-          </div>
-          <div className="mt-4">
-            <Button
-              className="bg-white text-black hover:bg-gray-200 hover:cursor-pointer"
-              onClick={() => handleSignin()}
-            >
-              <img src="/assets/google.svg" alt="" />
-              Sign up with Google
-            </Button>
-          </div>
+    <div className="mx-auto grid min-h-dvh max-w-6xl gap-4 px-4 pt-28 pb-4 md:grid-cols-2 md:pt-32">
+      <div className="flex flex-col justify-center rounded-3xl bg-surface-1 p-8 md:p-12">
+        <BackLink href={next === "/cafes" ? "/" : next} label="Back" className="mb-8" />
+        <h1 className="heading-4">Sign in to ratemycaffeine</h1>
+        <p className="mt-3 body-3 text-muted">
+          Browsing and voting work without an account. Signing in lets you:
+        </p>
+        <ul className="mt-6 flex flex-col gap-3">
+          {[
+            "Check in at cafes and improve their work scores",
+            "Collect stamps for every neighborhood in your passport",
+            "Claim your cafe page if you own one",
+          ].map((t) => (
+            <li key={t} className="flex items-start gap-3 body-6">
+              <CheckIcon className="mt-0.5 size-4 shrink-0 text-accent" />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-8">
+          <SignInButton callbackUrl={next} />
         </div>
+        <p className="mt-4 caption-5 text-subtle">We only use your name, email and profile photo from Google.</p>
       </div>
-
-      {/* Right */}
-      <div className="flex-1 p-4">
-        <img
-          src="/assets/login-bg.png"
-          alt=""
-          className="h-full w-full object-cover shadow-lg rounded-xl"
-        />
+      <div className="relative hidden overflow-hidden rounded-3xl md:block">
+        <Image src="/assets/login-bg.png" alt="" fill sizes="50vw" className="object-cover" priority />
       </div>
     </div>
   );

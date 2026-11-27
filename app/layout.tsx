@@ -1,35 +1,49 @@
-import type { Metadata } from "next";
-import { Geist, Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Geist } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
+import SiteHeader from "@/components/site/site-header";
+import SiteFooter from "@/components/site/site-footer";
 
-const fontTitle = Geist({
-  variable: "--font-title",
-  subsets: ["latin"],
-});
-
-const fontText = Inter({
-  variable: "--font-text",
-  subsets: ["latin"],
-});
+const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Rate My Caffeine - Find Remote Friendly Cafes",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://ratemycaffeine.com"),
+  title: {
+    default: "Rate My Caffeine: work friendly cafes in Jakarta",
+    template: "%s · Rate My Caffeine",
+  },
   description:
-    "Your gateway to higher productivity, get more done in a day. FInd cozy and quite cafes with one click.",
+    "Find Jakarta cafes with reliable wifi, free plugs and quiet tables, and vote on the best es kopi susu in Jakarta Selatan.",
+  openGraph: {
+    type: "website",
+    siteName: "Rate My Caffeine",
+    locale: "en_ID",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = {
+  themeColor: "#181818",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body
-        className={`${fontTitle.variable} ${fontText.variable} antialiased`}
-      >
-        <Providers>{children}</Providers>
+      <body className={`${geist.variable} flex min-h-dvh flex-col`}>
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-fg focus:px-3 focus:py-2 focus:button-sm focus:text-canvas"
+        >
+          Skip to content
+        </a>
+        <Providers>
+          <SiteHeader />
+          <main id="main" className="flex-1">
+            {children}
+          </main>
+          <SiteFooter />
+        </Providers>
       </body>
     </html>
   );

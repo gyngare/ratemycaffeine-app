@@ -1,18 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "maps.googleapis.com",
-      },
-      {
-        protocol: "https",
-        hostname: "*.googleusercontent.com",
-      },
-    ],
+    // Cafe photos go through our own proxy so the Google key never reaches the browser.
+    localPatterns: [{ pathname: "/api/photo/**" }, { pathname: "/assets/**" }],
+    remotePatterns: [{ protocol: "https", hostname: "*.googleusercontent.com" }],
+  },
+  async redirects() {
+    return [{ source: "/listing", destination: "/cafes", permanent: true }];
   },
 };
 
