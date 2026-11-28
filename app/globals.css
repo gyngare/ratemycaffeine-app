@@ -106,22 +106,27 @@
   @media (pointer: coarse) { min-height: 44px; min-width: 44px; }
 }
 /* Safe areas: room for the notch, the home indicator and the Android gesture bar. */
-@utility pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
-@utility pt-safe { padding-top: env(safe-area-inset-top, 0px); }
-@utility pb-safe-6 { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); }
-@utility bottom-safe-4 { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
-@utility top-safe-4 { top: calc(1rem + env(safe-area-inset-top, 0px)); }
+@utility pb-safe { padding-bottom: var(--sab); }
+@utility pt-safe { padding-top: var(--sat); }
+@utility pb-safe-6 { padding-bottom: calc(1.5rem + var(--sab)); }
+@utility bottom-safe-4 { bottom: calc(1rem + var(--sab)); }
+@utility top-safe-4 { top: calc(1rem + var(--sat)); }
 
 @layer base {
   :root {
     color-scheme: dark;
+    /* Notch / status bar and home indicator space. Non zero only when the page draws edge to edge
+       (the installed home screen app, or landscape on notched phones). Tests override these to
+       simulate an iPhone. */
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
   }
 
   html {
     background: var(--color-canvas);
     -webkit-tap-highlight-color: transparent;
     /* Space for the bottom tab bar on phones, so anchors and focus never land behind it. */
-    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(5rem + var(--sab));
   }
 
   /* No double tap zoom delay on anything tappable; no accidental text selection on controls. */

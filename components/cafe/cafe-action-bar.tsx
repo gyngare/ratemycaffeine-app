@@ -36,7 +36,7 @@ export default function CafeActionBar({
   }
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-40 flex items-center gap-2 rounded-2xl border border-line-strong bg-surface-1/95 p-2 shadow-lg shadow-black/50 backdrop-blur-xl md:hidden">
+    <div className="fixed inset-x-3 bottom-[calc(5.25rem+var(--sab))] z-40 flex items-center gap-2 rounded-2xl border border-line-strong bg-surface-1/95 p-2 shadow-lg shadow-black/50 backdrop-blur-xl md:hidden">
       <Button asChild size="lg" className="h-12 min-w-0 flex-1 px-4">
         <Link href={`/checkin?cafe=${cafeId}`} onClick={() => haptic("select")}>
           <SealCheckIcon className="size-5" weight="fill" /> Check in here

@@ -65,7 +65,7 @@ export default function VisitNudge() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 24 }}
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto flex max-w-md md:bottom-4 items-center gap-3 rounded-2xl border border-line-strong bg-surface-2/95 p-3 pl-4 shadow-lg shadow-black/40 backdrop-blur"
+          className="fixed inset-x-4 bottom-[calc(5.5rem+var(--sab))] z-50 mx-auto flex max-w-md md:bottom-4 items-center gap-3 rounded-2xl border border-line-strong bg-surface-2/95 p-3 pl-4 shadow-lg shadow-black/40 backdrop-blur"
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-3 text-accent">
             <CoffeeIcon className="size-5" weight="duotone" />

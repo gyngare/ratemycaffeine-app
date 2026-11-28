@@ -155,7 +155,7 @@ export default function PhotoGallery({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3, ease: EASE }}
           >
-            <div className="flex items-center justify-between gap-4 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))]">
+            <div className="flex items-center justify-between gap-4 p-4 pt-[calc(1rem+var(--sat))]">
               <p className="caption-2 text-muted tabular-nums">
                 {open! + 1} of {photos.length}
                 {current.source === "owner" && <span className="ml-2 text-accent">From the owner</span>}

@@ -46,7 +46,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${geist.variable} ${geistMono.variable} flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-0`}>
+      <body className={`${geist.variable} ${geistMono.variable} flex min-h-dvh flex-col pb-[calc(4.5rem+var(--sab))] md:pb-0`}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-fg focus:px-3 focus:py-2 focus:button-sm focus:text-canvas"
@@ -55,7 +55,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </a>
         <Providers>
           <SiteHeader />
-          <main id="main" className="flex-1">
+          {/* Pushes every page below the status bar in the installed app, so the fixed header never covers it. */}
+          <main id="main" className="flex-1 pt-[var(--sat)]">
             {children}
           </main>
           <SiteFooter />

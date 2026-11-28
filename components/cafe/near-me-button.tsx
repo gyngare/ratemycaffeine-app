@@ -116,7 +116,7 @@ export default function NearMeButton({
                 exit={{ opacity: 0, y: 16 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 onClick={() => setState("idle")}
-                className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-[65] mx-auto max-w-md rounded-2xl border border-line-strong bg-surface-2 px-4 py-3 caption-2 text-fg shadow-lg shadow-black/40 md:bottom-6"
+                className="fixed inset-x-4 bottom-[calc(5.5rem+var(--sab))] z-[65] mx-auto max-w-md rounded-2xl border border-line-strong bg-surface-2 px-4 py-3 caption-2 text-fg shadow-lg shadow-black/40 md:bottom-6"
               >
                 {message}
               </motion.p>

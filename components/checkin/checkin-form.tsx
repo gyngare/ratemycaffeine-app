@@ -485,7 +485,7 @@ export default function CheckinForm({
 
       {/* Phone action bar: pinned to the bottom, stays above the keyboard. */}
       <div className="h-24 md:hidden" aria-hidden />
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 px-4 pt-3 pb-[calc(0.75rem+var(--sab))] backdrop-blur-xl md:hidden">
         {error && (
           <p role="alert" className="mb-2 caption-2 text-danger">
             {error}
