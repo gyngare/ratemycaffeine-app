@@ -29,7 +29,7 @@ const Body = z.object({
 export async function POST(req: Request) {
   const email = await currentEmail();
   if (!email) return NextResponse.json({ error: "Sign in to claim a cafe." }, { status: 401 });
-  if (!rateLimit(`claim:${email}`, 5)) {
+  if (!(await rateLimit(`claim:${email}`, 5))) {
     return NextResponse.json({ error: "Too many requests. Try again in a minute." }, { status: 429 });
   }
   const parsed = Body.safeParse(await req.json().catch(() => null));

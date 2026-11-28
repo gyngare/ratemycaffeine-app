@@ -22,7 +22,13 @@ export default function FounderNote() {
             I am Geary Audie, a software engineer who works remotely from Jakarta. I built ratemycaffeine.com because
             finding a cafe with working wifi and a free plug kept costing me the first hour of my day.
           </p>
-          <p className="text-fg">If I can build it, you can too. Start building something now.</p>
+          <p>
+            Every score here comes from someone who sat down, opened a laptop and checked in. No paid placements, no
+            ads deciding the order.
+          </p>
+          <p className="text-fg">
+            Next time you find a good table, check in. It takes a minute and saves the next person their first hour.
+          </p>
         </blockquote>
         <figcaption className="mt-6 caption-2 text-subtle">Geary Audie, builder of ratemycaffeine</figcaption>
       </motion.figure>

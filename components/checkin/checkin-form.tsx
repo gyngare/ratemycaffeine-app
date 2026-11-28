@@ -4,34 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { CameraIcon, CheckCircleIcon, PlugIcon, SpeakerSimpleLowIcon, StarIcon, WifiHighIcon, XIcon } from "@phosphor-icons/react";
+import { CameraIcon, CaretLeftIcon, CheckCircleIcon, ImageIcon, PlugIcon, SpeakerSimpleLowIcon, StarIcon, WifiHighIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
+import ShareButton from "@/components/site/share-button";
+import Confetti from "@/components/battle/confetti";
+import { haptic } from "@/lib/haptics";
+import { playTing } from "@/lib/sound";
+import { askForPushLater } from "@/lib/push-client";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { CATEGORIES, type Category, type Drink } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Tri = boolean | null;
-
-const MAX_SIDE = 1280;
-
-/**
- * Shrink a photo in the browser before upload: longest side 1280 px, JPEG (story cards can only
- * embed JPEG and PNG). Re-encoding through a canvas also drops EXIF, including GPS location.
- */
-async function shrinkPhoto(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const encode = (type: string, quality: number) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-  const jpeg = await encode("image/jpeg", 0.82);
-  if (!jpeg) throw new Error("encode failed");
-  return jpeg;
-}
 
 /** One setup question as a slim three way segmented control. */
 function TriToggle({ label, icon, value, onChange }: { label: string; icon: React.ReactNode; value: Tri; onChange: (v: Tri) => void }) {
@@ -58,7 +43,7 @@ function TriToggle({ label, icon, value, onChange }: { label: string; icon: Reac
             aria-pressed={value === o.v}
             onClick={() => onChange(o.v)}
             className={cn(
-              "rounded-lg px-3 py-1.5 button-sm transition-colors duration-300 ease-base active:scale-[0.98]",
+              "min-h-11 rounded-lg px-3 py-1.5 button-sm transition-colors duration-300 ease-base active:scale-[0.98]",
               value === o.v ? "bg-fg text-canvas" : "text-muted hover:text-fg"
             )}
           >
@@ -140,15 +125,36 @@ export default function CheckinForm({
   const existingPhoto = edit?.photoUrl && !removeExisting ? edit.photoUrl : null;
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [photoSkipped, setPhotoSkipped] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  // Phones show one step at a time (less to read, a clear next action, visible progress).
+  // Desktop shows the whole form. `step` is only used below the md breakpoint.
+  const [step, setStep] = useState(0);
+  const [touched, setTouched] = useState<string[]>([]);
+  const formTop = useRef<HTMLFormElement>(null);
+  const STEPS = 4;
+  const go = (n: number) => {
+    setStep(Math.max(0, Math.min(STEPS - 1, n)));
+    haptic("select");
+    formTop.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  function answer(key: string, set: (v: Tri) => void, v: Tri) {
+    set(v);
+    const next = touched.includes(key) ? touched : [...touched, key];
+    setTouched(next);
+    // All three setup questions answered: move on by itself.
+    if (!edit && step === 1 && next.length === 3) setTimeout(() => go(2), 350);
+  }
 
   function clearPhoto() {
     if (photo) URL.revokeObjectURL(photo.preview);
     setPhoto(null);
     if (fileInput.current) fileInput.current.value = "";
+    if (cameraInput.current) cameraInput.current.value = "";
   }
 
   async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -171,7 +177,10 @@ export default function CheckinForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!rating) return setError("Pick a rating from 1 to 5 first.");
+    if (!rating) {
+      setStep(0);
+      return setError("Pick a rating from 1 to 5 first.");
+    }
     if (other && drinkName.trim().length < 2) return setError("Type the drink name, or pick one from the list.");
     setError(null);
     setState("busy");
@@ -204,6 +213,15 @@ export default function CheckinForm({
         return;
       }
       setPhotoSkipped(body?.photoSaved === false);
+      setCreatedId(typeof body?.id === "string" ? body.id : null);
+      // They rated it, so the "Were you at...?" reminder for this cafe is done.
+      try {
+        const v = JSON.parse(localStorage.getItem("rmc:last-visit") ?? "null");
+        if (v?.id === cafeId) localStorage.removeItem("rmc:last-visit");
+      } catch {}
+      playTing();
+      haptic("success");
+      askForPushLater();
       return setState("done");
     }
     const body = await res?.json().catch(() => null);
@@ -219,17 +237,46 @@ export default function CheckinForm({
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
         className="flex flex-col items-center gap-4 rounded-3xl border border-line bg-surface-1 px-6 py-12 text-center"
       >
-        <CheckCircleIcon className="size-12 text-accent" weight="fill" />
+        {/* Peak end: a passport stamp lands, with confetti and a ting. */}
+        <div className="relative">
+          <motion.div
+            initial={{ scale: 2.4, rotate: -24, opacity: 0 }}
+            animate={{ scale: 1, rotate: -8, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 380, damping: 18, delay: 0.1 }}
+            className="grid size-28 place-items-center rounded-full border-4 border-double border-accent text-accent"
+            aria-hidden
+          >
+            <span className="flex flex-col items-center leading-none">
+              <CheckCircleIcon className="size-8" weight="fill" />
+              <span className="mt-1 font-mono caption-3 tracking-widest uppercase">Stamped</span>
+            </span>
+          </motion.div>
+          <Confetti seed={7} />
+        </div>
         <h2 className="heading-5">Checked in at {cafeName}</h2>
         <p className="max-w-sm body-6 text-muted">Your answers now count toward its work scores. A stamp was added to your passport.</p>
         {photoSkipped && (
           <p className="max-w-sm caption-2 text-subtle">Your photo could not be saved this time, but your check in was.</p>
         )}
+        {createdId && (
+          <div className="mt-2 flex w-full max-w-sm flex-col gap-2 rounded-2xl bg-surface-2 p-4">
+            <p className="title-4">Share where you worked today</p>
+            <p className="caption-2 text-muted">A ready made story for Instagram or TikTok, with your rating.</p>
+            <ShareButton
+              cardUrl={`/api/card/checkin/${createdId}`}
+              fileName={`${cafeName.replace(/\W+/g, "-").toLowerCase()}-check-in.png`}
+              shareText={`Working from ${cafeName} today. Found it on ratemycaffeine.`}
+              shareUrl={`/cafes/${cafeId}`}
+              label="Share my check in"
+              variant="primary"
+            />
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap justify-center gap-3">
-          <Button asChild>
+          <Button asChild variant="secondary">
             <Link href="/battle">Vote in a battle</Link>
           </Button>
-          <Button asChild variant="secondary">
+          <Button asChild variant="ghost">
             <Link href="/passport">See your passport</Link>
           </Button>
         </div>
@@ -238,7 +285,20 @@ export default function CheckinForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={formTop} onSubmit={submit} noValidate className="flex scroll-mt-24 flex-col gap-4">
+      {/* Phone progress: goal gradient, people finish more when they can see the end. */}
+      <div className="flex items-center gap-3 md:hidden" aria-label={`Step ${step + 1} of ${STEPS}`} role="progressbar" aria-valuemin={1} aria-valuemax={STEPS} aria-valuenow={step + 1}>
+        <div className="flex flex-1 gap-1.5">
+          {Array.from({ length: STEPS }, (_, i) => (
+            <span key={i} className={cn("h-1.5 flex-1 rounded-full transition-colors duration-500 ease-base", i <= step ? "bg-accent" : "bg-surface-3")} />
+          ))}
+        </div>
+        <span className="caption-4 text-muted tabular-nums">
+          {step + 1} of {STEPS}
+        </span>
+      </div>
+
+      <div className={cn(step !== 0 && "max-md:hidden")}>
       <Step n={1} title="Overall rating" hint="Rate it as a place to work, not just the coffee.">
         <fieldset>
           <legend className="sr-only">Rating</legend>
@@ -251,7 +311,11 @@ export default function CheckinForm({
                   role="radio"
                   aria-checked={rating === n}
                   aria-label={`${n} out of 5, ${RATING_WORDS[n].toLowerCase()}`}
-                  onClick={() => setRating(n)}
+                  onClick={() => {
+                    setRating(n);
+                    haptic("select");
+                    if (!edit && step === 0) setTimeout(() => go(1), 350);
+                  }}
                   className={cn(
                     "grid size-12 place-items-center rounded-xl border transition-[background-color,border-color,transform] duration-300 ease-base hover:bg-surface-3 active:scale-[0.98]",
                     n <= rating ? "border-accent/40 bg-surface-2" : "border-line bg-surface-2"
@@ -268,20 +332,24 @@ export default function CheckinForm({
         </fieldset>
       </Step>
 
+      </div>
+      <div className={cn(step !== 1 && "max-md:hidden")}>
       <Step n={2} title="Your work setup" hint="Three quick answers. They update the cafe scores right away.">
         <div className="flex flex-col divide-y divide-line">
           <div className="pb-4">
-            <TriToggle label="Wifi worked well" icon={<WifiHighIcon />} value={wifiOk} onChange={setWifiOk} />
+            <TriToggle label="Wifi worked well" icon={<WifiHighIcon />} value={wifiOk} onChange={(v) => answer("wifi", setWifiOk, v)} />
           </div>
           <div className="py-4">
-            <TriToggle label="Found a free plug" icon={<PlugIcon />} value={plugsOk} onChange={setPlugsOk} />
+            <TriToggle label="Found a free plug" icon={<PlugIcon />} value={plugsOk} onChange={(v) => answer("plugs", setPlugsOk, v)} />
           </div>
           <div className="pt-4">
-            <TriToggle label="Quiet enough to focus" icon={<SpeakerSimpleLowIcon />} value={quietOk} onChange={setQuietOk} />
+            <TriToggle label="Quiet enough to focus" icon={<SpeakerSimpleLowIcon />} value={quietOk} onChange={(v) => answer("quiet", setQuietOk, v)} />
           </div>
         </div>
       </Step>
 
+      </div>
+      <div className={cn(step !== 2 && "max-md:hidden")}>
       <Step n={3} title="What did you order?" hint="Drinks you add here join the battles." optional>
         <fieldset>
           <legend className="sr-only">Drink</legend>
@@ -296,7 +364,7 @@ export default function CheckinForm({
                   setDrinkId(drinkId === d.id ? null : d.id);
                 }}
                 className={cn(
-                  "rounded-lg border px-3 py-2 button-sm transition-colors duration-300 ease-base active:scale-[0.98]",
+                  "rounded-lg border px-3 py-2 button-sm transition-colors duration-300 ease-base active:scale-[0.98] pointer-coarse:min-h-11",
                   !other && drinkId === d.id ? "border-accent bg-accent text-accent-fg" : "border-line bg-surface-2 text-muted hover:text-fg"
                 )}
               >
@@ -311,7 +379,7 @@ export default function CheckinForm({
                 setDrinkId(null);
               }}
               className={cn(
-                "rounded-lg border px-3 py-2 button-sm transition-colors duration-300 ease-base active:scale-[0.98]",
+                "rounded-lg border px-3 py-2 button-sm transition-colors duration-300 ease-base active:scale-[0.98] pointer-coarse:min-h-11",
                 other ? "border-accent bg-accent text-accent-fg" : "border-dashed border-line-strong text-muted hover:text-fg"
               )}
             >
@@ -328,7 +396,7 @@ export default function CheckinForm({
                   maxLength={60}
                   required
                   placeholder="Es kopi susu aren"
-                  className="rounded-xl border border-line-strong bg-surface-2 px-4 py-3 body-6 placeholder:text-subtle focus-visible:border-accent focus-visible:outline-none"
+                  className="rounded-xl border border-line-strong bg-surface-2 px-4 py-3 body-input placeholder:text-subtle focus-visible:border-accent focus-visible:outline-none"
                 />
               </label>
               <label className="flex flex-col gap-2">
@@ -336,7 +404,7 @@ export default function CheckinForm({
                 <select
                   value={drinkCategory}
                   onChange={(e) => setDrinkCategory(e.target.value as Category)}
-                  className="rounded-xl border border-line-strong bg-surface-2 px-4 py-3 body-6 focus-visible:border-accent focus-visible:outline-none"
+                  className="rounded-xl border border-line-strong bg-surface-2 px-4 py-3 body-input focus-visible:border-accent focus-visible:outline-none"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -350,6 +418,8 @@ export default function CheckinForm({
         </fieldset>
       </Step>
 
+      </div>
+      <div className={cn(step !== 3 && "max-md:hidden")}>
       <Step n={4} title="Add a photo" hint="It can become the cafe's cover. Location data is removed before upload." optional>
         {photo || existingPhoto ? (
           <div className="relative w-full overflow-hidden rounded-2xl bg-surface-2 sm:max-w-sm">
@@ -363,31 +433,40 @@ export default function CheckinForm({
               type="button"
               onClick={() => (photo ? clearPhoto() : setRemoveExisting(true))}
               aria-label="Remove photo"
-              className="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-canvas/80 text-fg backdrop-blur transition-colors duration-300 ease-base hover:bg-canvas active:scale-[0.98]"
+              className="absolute top-3 right-3 grid size-11 place-items-center rounded-full bg-canvas/80 text-fg backdrop-blur transition-colors duration-300 ease-base hover:bg-canvas active:scale-[0.98]"
             >
               <XIcon className="size-4" />
             </button>
           </div>
         ) : (
-          <label
-            className={cn(
-              "flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-line-strong p-4 text-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-fg focus-within:border-accent sm:max-w-sm",
-              photoBusy && "pointer-events-none opacity-60"
-            )}
-          >
-            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-surface-2">
-              <CameraIcon className="size-6" />
-            </span>
-            <span className="flex flex-col">
-              <span className="button-sm text-fg">{photoBusy ? "Preparing photo" : "Take or choose a photo"}</span>
-              <span className="caption-5">JPG, PNG or WebP</span>
-            </span>
-            <input ref={fileInput} type="file" accept="image/*" onChange={pickPhoto} className="sr-only" />
-          </label>
+          <div className={cn("grid gap-2 sm:max-w-sm", photoBusy && "pointer-events-none opacity-60")}>
+            {/* Two clear choices on phones: open the camera, or pick from the gallery. */}
+            <label className="flex min-h-14 w-full cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-line-strong p-3 text-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-fg focus-within:border-accent active:scale-[0.98] md:hidden">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-fg">
+                <CameraIcon className="size-5" weight="fill" />
+              </span>
+              <span className="button-sm text-fg">{photoBusy ? "Preparing photo" : "Take a photo"}</span>
+              <input ref={cameraInput} type="file" accept="image/*" capture="environment" onChange={pickPhoto} className="sr-only" />
+            </label>
+            <label className="flex min-h-14 w-full cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-line-strong p-3 text-muted transition-colors duration-300 ease-base hover:bg-surface-2 hover:text-fg focus-within:border-accent active:scale-[0.98]">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2">
+                <ImageIcon className="size-5" />
+              </span>
+              <span className="flex flex-col">
+                <span className="button-sm text-fg">
+                  {photoBusy ? "Preparing photo" : <><span className="md:hidden">Choose from gallery</span><span className="max-md:hidden">Take or choose a photo</span></>}
+                </span>
+                <span className="caption-5">JPG, PNG or WebP</span>
+              </span>
+              <input ref={fileInput} type="file" accept="image/*" onChange={pickPhoto} className="sr-only" />
+            </label>
+          </div>
         )}
       </Step>
 
-      <div className="flex flex-col gap-4 rounded-3xl border border-line bg-surface-1 p-6 sm:flex-row sm:items-center sm:justify-between md:p-8">
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-3xl border border-line bg-surface-1 p-6 max-md:hidden sm:flex-row sm:items-center sm:justify-between md:p-8">
         <div className="flex flex-col gap-1">
           {error ? (
             <p role="alert" className="caption-2 text-danger">
@@ -402,6 +481,41 @@ export default function CheckinForm({
         <Button type="submit" size="lg" disabled={state === "busy" || photoBusy} className="w-full sm:w-auto">
           {state === "busy" ? "Saving" : edit ? "Save changes" : "Check in"}
         </Button>
+      </div>
+
+      {/* Phone action bar: pinned to the bottom, stays above the keyboard. */}
+      <div className="h-24 md:hidden" aria-hidden />
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden">
+        {error && (
+          <p role="alert" className="mb-2 caption-2 text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2">
+          {step > 0 && (
+            <Button type="button" variant="secondary" size="lg" className="h-12 px-4" onClick={() => go(step - 1)} aria-label="Previous step">
+              <CaretLeftIcon className="size-5" />
+            </Button>
+          )}
+          {step < STEPS - 1 ? (
+            // Separate keys: React must not turn this same button into the submit button mid tap,
+            // or the browser would submit the form on the tap that only meant "next".
+            <Button
+              key="next"
+              type="button"
+              size="lg"
+              className="h-12 flex-1"
+              disabled={step === 0 && !rating}
+              onClick={() => go(step + 1)}
+            >
+              {step === 0 && !rating ? "Tap a star to continue" : step >= 2 && !drinkId && !other ? "Skip" : "Next"}
+            </Button>
+          ) : (
+            <Button key="submit" type="submit" size="lg" className="h-12 flex-1" disabled={state === "busy" || photoBusy}>
+              {state === "busy" ? "Saving" : edit ? "Save changes" : photo ? "Check in" : "Check in without a photo"}
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );

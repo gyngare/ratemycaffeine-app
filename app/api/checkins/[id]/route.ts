@@ -4,6 +4,7 @@ import { deleteCheckin, updateCheckin } from "@/lib/data";
 import { currentEmail } from "@/lib/auth";
 import { Answers, readCheckinRequest } from "@/lib/checkin-request";
 import { rateLimit } from "@/lib/rate-limit";
+import { refreshCafeList } from "@/lib/cafe-cache";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,7 +15,7 @@ const NOT_FOUND = { error: "That check in was not found in your passport." };
 export async function PATCH(req: Request, { params }: Ctx) {
   const email = await currentEmail();
   if (!email) return NextResponse.json({ error: "Sign in to edit your check ins." }, { status: 401 });
-  if (!rateLimit(`checkin-edit:${email}`, 20)) {
+  if (!(await rateLimit(`checkin-edit:${email}`, 20))) {
     return NextResponse.json({ error: "Too many changes in a minute. Try again shortly." }, { status: 429 });
   }
 
@@ -36,6 +37,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     removePhoto: b.removePhoto,
   });
   if (!result) return NextResponse.json(NOT_FOUND, { status: 404 });
+  refreshCafeList();
   return NextResponse.json({ ok: true, ...result });
 }
 
@@ -43,10 +45,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
 export async function DELETE(_req: Request, { params }: Ctx) {
   const email = await currentEmail();
   if (!email) return NextResponse.json({ error: "Sign in to delete your check ins." }, { status: 401 });
-  if (!rateLimit(`checkin-edit:${email}`, 20)) {
+  if (!(await rateLimit(`checkin-edit:${email}`, 20))) {
     return NextResponse.json({ error: "Too many changes in a minute. Try again shortly." }, { status: 429 });
   }
   const deleted = await deleteCheckin((await params).id, email);
   if (!deleted) return NextResponse.json(NOT_FOUND, { status: 404 });
+  refreshCafeList();
   return NextResponse.json({ ok: true });
 }

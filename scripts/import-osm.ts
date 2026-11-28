@@ -158,6 +158,7 @@ async function main() {
         lat,
         lng,
         instagram: instagram(t),
+        opening_hours: t.opening_hours?.trim() || null,
         refreshed_at: new Date().toISOString(),
       };
     })
@@ -182,7 +183,9 @@ async function main() {
   const perArea = Object.fromEntries(AREAS.map((a) => [a.name, rows.filter((r) => r.area === a.id).length]));
   console.log(`\n${rows.length} cafes kept (within ${MAX_DISTANCE_M / 1000} km of an area).`);
   console.log("Per area:", perArea);
-  console.log(`With address: ${rows.filter((r) => r.address).length}, with Instagram: ${rows.filter((r) => r.instagram).length}`);
+  console.log(
+    `With address: ${rows.filter((r) => r.address).length}, with Instagram: ${rows.filter((r) => r.instagram).length}, with opening hours: ${rows.filter((r) => r.opening_hours).length}`
+  );
 
   if (dryRun || !supabase) {
     console.table(rows.slice(0, 20).map(({ name, area, address }) => ({ name, area, address: address ?? "" })));

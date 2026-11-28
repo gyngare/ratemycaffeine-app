@@ -36,6 +36,8 @@ export type Cafe = {
   checkin_count: number;
   claimed_by: string | null;
   instagram: string | null;
+  /** OpenStreetMap opening_hours syntax, for example "Mo-Fr 08:00-22:00; Sa-Su 09:00-23:00". */
+  opening_hours?: string | null;
   distance_m?: number;
 };
 
@@ -71,6 +73,18 @@ export type Checkin = {
   area: string;
   drink_name: string | null;
   drink_category: Category | null;
+};
+
+/** A photo in a cafe gallery, as one viewer sees it. */
+export type CafePhoto = {
+  id: string;
+  cafe_id: string;
+  url: string;
+  source: "checkin" | "owner";
+  likes: number;
+  liked: boolean;
+  mine: boolean;
+  created_at: string;
 };
 
 /** A check-in with every answer, as its author sees it when editing. */

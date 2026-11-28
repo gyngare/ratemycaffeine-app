@@ -1,17 +1,27 @@
+"use client";
+
 import Link from "next/link";
 import { AREAS } from "@/lib/areas";
 import { cn } from "@/lib/utils";
+import { usePendingUrl } from "@/components/site/pending-nav";
+import ChipScroller from "@/components/site/chip-scroller";
 
 /** Neighborhood filter as links, so it works without JavaScript and keeps a shareable URL. */
 export default function AreaChips({
   basePath,
-  active,
+  active: serverActive,
   extra = {},
+  lead,
 }: {
   basePath: string;
   active?: string;
   extra?: Record<string, string | undefined>;
+  /** Shown before the area chips, for example the Near me chip. */
+  lead?: React.ReactNode;
 }) {
+  // Highlight the tapped chip straight away, before the new results arrive.
+  const pending = usePendingUrl();
+  const active = pending?.pathname === basePath ? pending.searchParams.get("area") ?? undefined : serverActive;
   const href = (area?: string) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(extra)) if (v) p.set(k, v);
@@ -19,10 +29,11 @@ export default function AreaChips({
     const s = p.toString();
     return s ? `${basePath}?${s}` : basePath;
   };
-  const chip = "block shrink-0 rounded-full border px-3 py-2 title-4 whitespace-nowrap transition-colors duration-300 ease-base";
+  const chip = "flex shrink-0 snap-start items-center rounded-full border px-3 py-2 title-4 whitespace-nowrap transition-[color,background-color,border-color,transform] duration-300 ease-base active:scale-[0.96] pointer-coarse:min-h-11";
   return (
-    <nav aria-label="Filter by area" className="-mx-4 overflow-x-auto px-4">
-      <ul className="flex gap-2 pb-2">
+    <ChipScroller label="Filter by area" activeKey={active ?? "all"}>
+      <ul className="flex gap-2 py-1">
+        {lead && <li className="flex">{lead}</li>}
         <li>
           <Link
             href={href()}
@@ -44,6 +55,6 @@ export default function AreaChips({
           </li>
         ))}
       </ul>
-    </nav>
+    </ChipScroller>
   );
 }

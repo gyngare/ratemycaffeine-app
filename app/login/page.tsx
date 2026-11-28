@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CheckIcon } from "@phosphor-icons/react/ssr";
 import { currentEmail } from "@/lib/auth";
@@ -38,10 +39,20 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
         <div className="mt-8">
           <SignInButton callbackUrl={next} />
         </div>
-        <p className="mt-4 caption-5 text-subtle">We only use your name, email and profile photo from Google.</p>
+        <p className="mt-4 caption-5 text-subtle">
+          We only use your name, email and profile photo from Google. By continuing you agree to our{" "}
+          <Link href="/terms" className="underline underline-offset-4 hover:text-fg">
+            terms
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="underline underline-offset-4 hover:text-fg">
+            privacy policy
+          </Link>
+          .
+        </p>
       </div>
       <div className="relative hidden overflow-hidden rounded-3xl md:block">
-        <Image src="/assets/login-bg.png" alt="" fill sizes="50vw" className="object-cover" priority />
+        <Image src="/assets/login-bg.png" alt="" fill sizes="(min-width: 768px) 50vw, 1px" className="object-cover" />
       </div>
     </div>
   );

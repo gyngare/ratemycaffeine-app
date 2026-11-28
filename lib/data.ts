@@ -2,10 +2,16 @@ import "server-only";
 import { db, usingDemoData } from "./db";
 import { demoCafes, demoCheckins, demoDrinks } from "./demo-data";
 import { distanceM } from "./areas";
-import { PHOTO_BUCKET, STORED_PHOTO_PREFIX } from "./format";
+import { cachedCafeCards } from "./cafe-cache";
+import { isOpenNow, parseHours } from "./hours";
+
+/** A score at or above this counts as "good" in the cafes filters. */
+export const GOOD_SCORE = 70;
+import { PHOTO_BUCKET, STORED_PHOTO_PREFIX, photoUrl } from "./format";
 import {
   MIN_BATTLES,
   type Cafe,
+  type CafePhoto,
   type Category,
   type Checkin,
   type Drink,
@@ -30,29 +36,25 @@ export async function listCafes(opts: {
   lat?: number;
   lng?: number;
   limit?: number;
+  /** Filters from the cafes filter sheet. Scores use GOOD_SCORE as the bar. */
+  openNow?: boolean;
+  goodWifi?: boolean;
+  goodPlugs?: boolean;
+  quiet?: boolean;
 }): Promise<Cafe[]> {
-  const { area, q, lat, lng, limit = 60 } = opts;
+  const { area, q, lat, lng, limit = 60, openNow, goodWifi, goodPlugs, quiet } = opts;
   const near = lat != null && lng != null;
   let rows: Cafe[];
 
-  const client = db();
-  if (client) {
-    let query = client.from("cafe_cards").select("*");
-    if (area) query = query.eq("area", area);
-    if (q) query = query.ilike("name", `%${escapeLike(q)}%`);
-    if (near) {
-      // ~2.5 km box, refined by real distance below.
-      query = query
-        .gte("lat", lat - 0.023).lte("lat", lat + 0.023)
-        .gte("lng", lng - 0.023).lte("lng", lng + 0.023);
-    }
-    const { data, error } = await query
-      .order("wfc_score", { ascending: false, nullsFirst: false })
-      .order("checkin_count", { ascending: false })
-      .order("name")
-      .limit(near ? 300 : limit);
-    fail("listCafes", error);
-    rows = (data ?? []) as Cafe[];
+  if (db()) {
+    // One cached list of every cafe (a few hundred rows), filtered here. Most visits skip the database.
+    const needle = q?.toLowerCase();
+    rows = (await cachedCafeCards()).filter(
+      (c) =>
+        (!area || c.area === area) &&
+        (!needle || c.name.toLowerCase().includes(needle)) &&
+        (!near || (Math.abs(c.lat - lat) <= 0.023 && Math.abs(c.lng - lng) <= 0.023))
+    );
   } else if (usingDemoData()) {
     rows = demoCafes
       .filter((c) => !area || c.area === area)
@@ -60,6 +62,17 @@ export async function listCafes(opts: {
       .sort((a, b) => (b.wfc_score ?? 0) - (a.wfc_score ?? 0));
   } else {
     rows = [];
+  }
+
+  if (openNow || goodWifi || goodPlugs || quiet) {
+    const now = new Date();
+    rows = rows.filter(
+      (c) =>
+        (!openNow || isOpenNow(parseHours(c.opening_hours), now) === true) &&
+        (!goodWifi || (c.wifi_score ?? 0) >= GOOD_SCORE) &&
+        (!goodPlugs || (c.plugs_score ?? 0) >= GOOD_SCORE) &&
+        (!quiet || (c.quiet_score ?? 0) >= GOOD_SCORE)
+    );
   }
 
   if (near) {
@@ -93,7 +106,8 @@ export async function stats(): Promise<{ cafes: number; drinks: number; votes: n
   const client = db();
   if (client) {
     const [c, d, b] = await Promise.all([
-      client.from("cafes").select("id", { count: "exact", head: true }).not("wfc_score", "is", null),
+      // Rated = has a work score after blending in check ins.
+      client.from("cafe_cards").select("id", { count: "exact", head: true }).not("wfc_score", "is", null),
       client.from("drinks").select("id", { count: "exact", head: true }),
       client.from("battles").select("id", { count: "exact", head: true }),
     ]);
@@ -134,11 +148,11 @@ export async function getDrink(id: string): Promise<Drink | null> {
   return usingDemoData() ? demoDrinks.find((d) => d.id === id) ?? null : null;
 }
 
-export async function leaderboard(category: Category, area?: string, limit = 50): Promise<Drink[]> {
+export async function leaderboard(category: Category, area?: string, limit = 50, minBattles = MIN_BATTLES): Promise<Drink[]> {
   const client = db();
   if (client) {
     let query = client
-      .from("drink_cards").select("*").eq("category", category).gte("battles", MIN_BATTLES);
+      .from("drink_cards").select("*").eq("category", category).gte("battles", minBattles);
     if (area) query = query.eq("area", area);
     const { data, error } = await query.order("elo", { ascending: false }).limit(limit);
     fail("leaderboard", error);
@@ -146,7 +160,7 @@ export async function leaderboard(category: Category, area?: string, limit = 50)
   }
   if (!usingDemoData()) return [];
   return demoDrinks
-    .filter((d) => d.category === category && d.battles >= MIN_BATTLES && (!area || d.area === area))
+    .filter((d) => d.category === category && d.battles >= minBattles && (!area || d.area === area))
     .sort((a, b) => b.elo - a.elo)
     .slice(0, limit);
 }
@@ -202,12 +216,15 @@ export async function battlePair(category?: Category): Promise<[Drink, Drink] | 
   return [a, rest[Math.floor(Math.random() * rest.length)]];
 }
 
-export async function recordBattle(a: string, b: string, winner: string, voter: string | null) {
+export async function recordBattle(a: string, b: string, winner: string, voter: string | null, device: string | null = null) {
   const client = db();
   if (client) {
-    const { error } = await client.rpc("record_battle", {
-      p_a: a, p_b: b, p_winner: winner, p_voter: voter,
-    });
+    const args = { p_a: a, p_b: b, p_winner: winner, p_voter: voter };
+    let { error } = await client.rpc("record_battle", device ? { ...args, p_device: device } : args);
+    // Before migration 0004 the function has no device argument: record the vote without it.
+    if (error && device && (error.code === "PGRST202" || /p_device|function/i.test(error.message))) {
+      ({ error } = await client.rpc("record_battle", args));
+    }
     fail("recordBattle", error);
     return;
   }
@@ -272,28 +289,22 @@ async function resolveDrink(
 }
 
 /**
- * Point the cafe cover at its newest check-in photo, or clear it when none are left. Only touches
- * covers that came from check-ins; a Google or owner photo is never replaced.
+ * Re-pick the cafe cover from its photos: the owner's newest, else the most liked, else the oldest.
+ * Covers from Google are never replaced. See refresh_cafe_cover in migration 0003.
  */
 async function refreshCover(client: SupabaseClient, cafeId: string) {
-  const latest = await client
-    .from("checkins")
-    .select("photo_path")
-    .eq("cafe_id", cafeId)
-    .not("photo_path", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (latest.error) return console.error(`cover not refreshed: ${latest.error.message}`);
-  const path = (latest.data as { photo_path: string } | null)?.photo_path;
-  const { error } = await client
-    .from("cafes")
-    .update({ photo_name: path ? `${STORED_PHOTO_PREFIX}${path}` : null })
-    .eq("id", cafeId)
-    .or(`photo_name.is.null,photo_name.like."${STORED_PHOTO_PREFIX}*"`);
+  const { error } = await client.rpc("refresh_cafe_cover", { p_cafe: cafeId });
   if (error) console.error(`cover not refreshed: ${error.message}`);
 }
 
+/** Record a stored photo in the gallery. Logged, never thrown, so a check-in is never lost over it. */
+async function addGalleryPhoto(
+  client: SupabaseClient,
+  row: { cafe_id: string; path: string; source: "checkin" | "owner"; user_email: string; checkin_id?: string | null }
+) {
+  const { error } = await client.from("cafe_photos").insert(row);
+  if (error) console.error(`gallery photo not recorded: ${error.message}`);
+}
 export async function createCheckin(input: {
   userEmail: string;
   cafeId: string;
@@ -305,27 +316,40 @@ export async function createCheckin(input: {
   plugsOk: boolean | null;
   quietOk: boolean | null;
   photo?: PhotoUpload | null;
-}): Promise<{ photoSaved: boolean }> {
+}): Promise<{ photoSaved: boolean; id: string | null }> {
   const client = db();
   if (client) {
     // A photo problem never blocks the check-in itself: the answers are what matter most.
     const photoPath = input.photo ? await uploadPhoto(client, input.cafeId, input.photo) : null;
     const drinkId = await resolveDrink(client, input.cafeId, input);
-    const { error } = await client.from("checkins").insert({
-      user_email: input.userEmail,
-      cafe_id: input.cafeId,
-      drink_id: drinkId,
-      rating: input.rating,
-      wifi_ok: input.wifiOk,
-      plugs_ok: input.plugsOk,
-      quiet_ok: input.quietOk,
-      // Only send the column when there is a photo, so check-ins work before migration 0002 runs.
-      ...(photoPath ? { photo_path: photoPath } : {}),
-    });
+    const { data: inserted, error } = await client
+      .from("checkins")
+      .insert({
+        user_email: input.userEmail,
+        cafe_id: input.cafeId,
+        drink_id: drinkId,
+        rating: input.rating,
+        wifi_ok: input.wifiOk,
+        plugs_ok: input.plugsOk,
+        quiet_ok: input.quietOk,
+        // Only send the column when there is a photo, so check-ins work before migration 0002 runs.
+        ...(photoPath ? { photo_path: photoPath } : {}),
+      })
+      .select("id")
+      .single();
     if (error) await removePhoto(client, photoPath);
     fail("createCheckin", error);
-    if (photoPath) await refreshCover(client, input.cafeId);
-    return { photoSaved: !input.photo || photoPath != null };
+    if (photoPath) {
+      await addGalleryPhoto(client, {
+        cafe_id: input.cafeId,
+        checkin_id: inserted?.id ?? null,
+        path: photoPath,
+        source: "checkin",
+        user_email: input.userEmail,
+      });
+      await refreshCover(client, input.cafeId);
+    }
+    return { photoSaved: !input.photo || photoPath != null, id: inserted?.id ?? null };
   }
   if (!usingDemoData()) throw new Error("Database not configured");
   const cafe = demoCafes.find((c) => c.id === input.cafeId);
@@ -343,7 +367,7 @@ export async function createCheckin(input: {
     drink_category: drink?.category ?? input.drinkCategory ?? null,
   });
   cafe.checkin_count++;
-  return { photoSaved: !input.photo };
+  return { photoSaved: !input.photo, id: null };
 }
 
 export async function userCheckins(email: string): Promise<Checkin[]> {
@@ -458,6 +482,11 @@ export async function updateCheckin(
   if (error) await removePhoto(client, newPath);
   fail("updateCheckin", error);
   if ("photo_path" in photoChange) {
+    // The gallery row follows the check-in's photo: old one out, new one in.
+    if (own.photo_path) await client.from("cafe_photos").delete().eq("path", own.photo_path);
+    if (newPath) {
+      await addGalleryPhoto(client, { cafe_id: own.cafe_id, checkin_id: id, path: newPath, source: "checkin", user_email: email });
+    }
     await removePhoto(client, own.photo_path);
     await refreshCover(client, own.cafe_id);
   }
@@ -478,6 +507,7 @@ export async function deleteCheckin(id: string, email: string): Promise<boolean>
     }
     return true;
   }
+  // The gallery row goes with it (cafe_photos.checkin_id cascades).
   const { error } = await client.from("checkins").delete().eq("id", id).eq("user_email", email);
   fail("deleteCheckin", error);
   if (own.photo_path) {
@@ -509,4 +539,249 @@ export async function createClaim(input: {
     return;
   }
   if (!usingDemoData()) throw new Error("Database not configured");
+}
+
+/* ----------------------------------------------------------------- photos */
+
+/** Reads for features from migration 0003 degrade to empty instead of breaking the page. */
+function soft(context: string, error: { message: string } | null) {
+  if (error) console.error(`${context}: ${error.message}`);
+  return !error;
+}
+
+/** Visible photos of a cafe, in cover order, with whether the viewer liked each one. */
+export async function cafePhotos(cafeId: string, viewer: string | null): Promise<CafePhoto[]> {
+  const client = db();
+  if (!client) return [];
+  const { data, error } = await client
+    .from("cafe_photos")
+    .select("id, cafe_id, path, source, user_email, likes, created_at")
+    .eq("cafe_id", cafeId)
+    .eq("hidden", false)
+    .order("likes", { ascending: false })
+    .order("created_at", { ascending: true })
+    .limit(48);
+  if (!soft("cafePhotos", error) || !data) return [];
+  let liked = new Set<string>();
+  if (viewer && data.length) {
+    const likes = await client
+      .from("photo_likes")
+      .select("photo_id")
+      .eq("user_email", viewer)
+      .in("photo_id", data.map((p) => p.id));
+    liked = new Set((likes.data ?? []).map((l) => l.photo_id as string));
+  }
+  const rows = data.map((p) => ({
+    id: p.id as string,
+    cafe_id: p.cafe_id as string,
+    url: photoUrl(`${STORED_PHOTO_PREFIX}${p.path}`) ?? "",
+    source: p.source as CafePhoto["source"],
+    likes: p.likes as number,
+    liked: liked.has(p.id),
+    mine: viewer != null && p.user_email === viewer,
+    created_at: p.created_at as string,
+  }));
+  // Owner photos first, matching the cover rule.
+  return [...rows.filter((r) => r.source === "owner"), ...rows.filter((r) => r.source !== "owner")];
+}
+
+/** Owner upload. Only the email that claimed the cafe may add owner photos. */
+export async function addOwnerPhoto(cafeId: string, email: string, photo: PhotoUpload): Promise<"ok" | "forbidden" | "failed"> {
+  const client = db();
+  if (!client) return "failed";
+  const cafe = await getCafe(cafeId);
+  if (!cafe || cafe.claimed_by !== email) return "forbidden";
+  const path = await uploadPhoto(client, cafeId, photo);
+  if (!path) return "failed";
+  const { error } = await client.from("cafe_photos").insert({ cafe_id: cafeId, path, source: "owner", user_email: email });
+  if (error) {
+    await removePhoto(client, path);
+    console.error(`owner photo not recorded: ${error.message}`);
+    return "failed";
+  }
+  await refreshCover(client, cafeId);
+  return "ok";
+}
+
+/** Like or unlike. Returns the new count, or null when the photo does not exist. */
+export async function togglePhotoLike(photoId: string, email: string): Promise<number | null> {
+  const client = db();
+  if (!client) return null;
+  const { data, error } = await client.rpc("toggle_photo_like", { p_photo: photoId, p_email: email });
+  if (error) {
+    if (/not found|22P02|foreign key/i.test(`${error.message} ${error.code}`)) return null;
+    fail("togglePhotoLike", error);
+  }
+  return data as number;
+}
+
+/** One report per person per photo; three reports hide it. False when already reported. */
+export async function reportPhoto(photoId: string, email: string, reason: string | null): Promise<boolean | null> {
+  const client = db();
+  if (!client) return null;
+  const { data, error } = await client.rpc("report_photo", { p_photo: photoId, p_email: email, p_reason: reason });
+  if (error) {
+    if (/not found|22P02|foreign key/i.test(`${error.message} ${error.code}`)) return null;
+    fail("reportPhoto", error);
+  }
+  return data as boolean;
+}
+
+/* ------------------------------------------------------------ saved cafes */
+
+export async function isSaved(cafeId: string, email: string): Promise<boolean> {
+  const client = db();
+  if (!client) return false;
+  const { data, error } = await client
+    .from("saved_cafes").select("cafe_id").eq("cafe_id", cafeId).eq("user_email", email).maybeSingle();
+  return soft("isSaved", error) && !!data;
+}
+
+/** Save or unsave. Returns whether the cafe is saved afterwards. */
+export async function toggleSaved(cafeId: string, email: string): Promise<boolean> {
+  const client = db();
+  if (!client) return false;
+  if (await isSaved(cafeId, email)) {
+    const { error } = await client.from("saved_cafes").delete().eq("cafe_id", cafeId).eq("user_email", email);
+    fail("toggleSaved", error);
+    return false;
+  }
+  const { error } = await client.from("saved_cafes").insert({ cafe_id: cafeId, user_email: email });
+  fail("toggleSaved", error);
+  return true;
+}
+
+export async function savedCafes(email: string): Promise<Cafe[]> {
+  const client = db();
+  if (!client) return [];
+  const { data, error } = await client
+    .from("saved_cafes").select("cafe_id, created_at").eq("user_email", email).order("created_at", { ascending: false }).limit(60);
+  if (!soft("savedCafes", error) || !data?.length) return [];
+  const ids = data.map((s) => s.cafe_id as string);
+  const cafes = await client.from("cafe_cards").select("*").in("id", ids);
+  if (!soft("savedCafes cards", cafes.error)) return [];
+  const byId = new Map(((cafes.data ?? []) as Cafe[]).map((c) => [c.id, c]));
+  return ids.map((id) => byId.get(id)).filter((c): c is Cafe => !!c);
+}
+
+/* -------------------------------------------------------- cafe suggestions */
+
+export async function createSuggestion(input: { name: string; area: string | null; note: string | null; email: string | null }) {
+  const client = db();
+  if (!client) return;
+  const { error } = await client.from("cafe_suggestions").insert({
+    name: input.name,
+    area: input.area,
+    note: input.note,
+    user_email: input.email,
+  });
+  fail("createSuggestion", error);
+}
+
+/* -------------------------------------------------------- weekly highlights */
+
+export type WeeklyHighlights = {
+  topCafe: { id: string; name: string; area: string; checkins: number } | null;
+  topDrink: { id: string; name: string; cafe_name: string; wins: number } | null;
+  photos: { id: string; url: string; cafe_id: string; cafe_name: string }[];
+  checkins: number;
+  votes: number;
+};
+
+/** What happened in the last 7 days, for the "This week in Jaksel" strip. */
+export async function weeklyHighlights(): Promise<WeeklyHighlights> {
+  const empty: WeeklyHighlights = { topCafe: null, topDrink: null, photos: [], checkins: 0, votes: 0 };
+  const client = db();
+  if (!client) return empty;
+  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const [ck, bt, ph] = await Promise.all([
+    client.from("checkins").select("cafe_id, cafes(name, area)").gte("created_at", since).limit(2000),
+    client.from("battles").select("winner").gte("created_at", since).limit(5000),
+    client
+      .from("cafe_photos")
+      .select("id, path, cafe_id, cafes(name)")
+      .eq("hidden", false)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(4),
+  ]);
+
+  const top = <K,>(keys: K[]) => {
+    const m = new Map<K, number>();
+    for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
+  };
+
+  type CkRow = { cafe_id: string; cafes: { name: string; area: string } | null };
+  const ckRows = soft("weekly checkins", ck.error) ? ((ck.data ?? []) as unknown as CkRow[]) : [];
+  const cafeTop = top(ckRows.map((r) => r.cafe_id));
+  const cafeRow = cafeTop && ckRows.find((r) => r.cafe_id === cafeTop[0]);
+
+  const winners = soft("weekly battles", bt.error) ? (bt.data ?? []).map((b) => b.winner as string) : [];
+  const drinkTop = top(winners);
+  const drink = drinkTop ? await getDrink(drinkTop[0]) : null;
+
+  type PhRow = { id: string; path: string; cafe_id: string; cafes: { name: string } | null };
+  const phRows = soft("weekly photos", ph.error) ? ((ph.data ?? []) as unknown as PhRow[]) : [];
+
+  return {
+    topCafe: cafeTop && cafeRow?.cafes
+      ? { id: cafeTop[0], name: cafeRow.cafes.name, area: cafeRow.cafes.area, checkins: cafeTop[1] }
+      : null,
+    topDrink: drink && drinkTop ? { id: drink.id, name: drink.name, cafe_name: drink.cafe_name, wins: drinkTop[1] } : null,
+    photos: phRows.map((r) => ({
+      id: r.id,
+      url: photoUrl(`${STORED_PHOTO_PREFIX}${r.path}`) ?? "",
+      cafe_id: r.cafe_id,
+      cafe_name: r.cafes?.name ?? "",
+    })),
+    checkins: ckRows.length,
+    votes: winners.length,
+  };
+}
+
+/** How many photos the user has shared, for passport badges. */
+export async function userPhotoCount(email: string): Promise<number> {
+  const client = db();
+  if (!client) return 0;
+  const { count, error } = await client
+    .from("cafe_photos").select("id", { count: "exact", head: true }).eq("user_email", email).eq("hidden", false);
+  return soft("userPhotoCount", error) ? (count ?? 0) : 0;
+}
+/* ------------------------------------------------------------------ cover notifications */
+
+/** Whether a photo is its cafe's cover right now, and who took it. */
+export async function photoCoverState(photoId: string) {
+  const client = db();
+  if (!client) return null;
+  const { data } = await client
+    .from("cafe_photos")
+    .select("path, user_email, cafe_id, cafes(name, photo_name)")
+    .eq("id", photoId)
+    .maybeSingle();
+  if (!data) return null;
+  const cafe = (Array.isArray(data.cafes) ? data.cafes[0] : data.cafes) as { name: string; photo_name: string | null } | null;
+  return {
+    isCover: cafe?.photo_name === `${STORED_PHOTO_PREFIX}${data.path}`,
+    owner: data.user_email as string,
+    cafeId: data.cafe_id as string,
+    cafeName: cafe?.name ?? "the cafe",
+  };
+}
+
+/** Push "Your photo is now the cover" to the photographer's browsers that opted in. */
+export async function notifyCover(email: string, cafeId: string, cafeName: string) {
+  const client = db();
+  if (!client) return;
+  const { pushReady, sendPush } = await import("./push");
+  if (!pushReady()) return;
+  const { data } = await client.from("push_subscriptions").select("*").eq("user_email", email).contains("topics", ["photo"]);
+  for (const row of data ?? []) {
+    await sendPush(row, {
+      title: "Your photo is now the cover",
+      body: `People liked your photo of ${cafeName} the most. It now leads the cafe page.`,
+      url: `/cafes/${cafeId}?source=push-photo`,
+      tag: `cover-${cafeId}`,
+    });
+  }
 }

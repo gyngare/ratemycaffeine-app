@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getServerSession } from "next-auth";
-import { SealCheckIcon, SignInIcon, StampIcon } from "@phosphor-icons/react/ssr";
+import { BookmarkSimpleIcon, MedalIcon, SealCheckIcon, SignInIcon, StampIcon } from "@phosphor-icons/react/ssr";
 
 import { Button } from "@/components/ui/button";
 import DemoBanner from "@/components/site/demo-banner";
 import EmptyState from "@/components/site/empty-state";
 import PageHeader from "@/components/site/page-header";
 import ShareButton from "@/components/site/share-button";
+import StreakCard from "@/components/site/streak-card";
+import PushSettings from "@/components/site/push-settings";
+import BadgeGrid from "@/components/site/badge-grid";
 import CheckinActions from "@/components/checkin/checkin-actions";
+import CafeCard from "@/components/cafe/cafe-card";
 import { authOptions } from "@/lib/auth";
-import { userCheckins } from "@/lib/data";
-import { passportSummary } from "@/lib/passport";
+import { savedCafes, userCheckins, userPhotoCount } from "@/lib/data";
+import { passportBadges, passportSummary } from "@/lib/passport";
 import { areaName } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 
@@ -53,8 +57,9 @@ export default async function PassportPage({ searchParams }: { searchParams: SP 
     );
   }
 
-  const checkins = await userCheckins(email);
+  const [checkins, photos, saved] = await Promise.all([userCheckins(email), userPhotoCount(email), savedCafes(email)]);
   const p = passportSummary(checkins);
+  const badges = passportBadges(checkins, photos);
   const firstName = session.user?.name?.split(" ")[0];
 
   return (
@@ -79,25 +84,30 @@ export default async function PassportPage({ searchParams }: { searchParams: SP 
           </h2>
           <ul className="grid grid-cols-3 gap-3">
             {p.stamps.map((s) => (
-              <li
-                key={s.id}
-                className={cn(
-                  "flex aspect-square flex-col items-center justify-center gap-2 rounded-2xl border p-2 text-center",
-                  s.visits ? "border-accent/50 bg-surface-2" : "border-dashed border-line-strong"
-                )}
-              >
+              <li key={s.id}>
+                {/* An empty stamp is an invitation: it opens that area's cafes. */}
+                <Link
+                  href={`/cafes?area=${s.id}`}
+                  className={cn(
+                    "flex aspect-square flex-col items-center justify-center gap-2 rounded-2xl border p-2 text-center transition-transform duration-300 ease-base active:scale-[0.96]",
+                    s.visits ? "border-accent/50 bg-surface-2" : "border-dashed border-line-strong hover:bg-surface-2"
+                  )}
+                >
                 <StampIcon
                   className={cn("size-8", s.visits ? "text-accent" : "text-surface-3")}
                   weight={s.visits ? "fill" : "regular"}
                 />
                 <span className={cn("caption-4 md:title-4", s.visits ? "text-fg" : "text-subtle")}>{s.name}</span>
-                <span className="caption-5 text-muted">{s.visits ? `${s.visits} ${s.visits === 1 ? "visit" : "visits"}` : "Not yet"}</span>
+                <span className="caption-5 text-muted">{s.visits ? `${s.visits} ${s.visits === 1 ? "visit" : "visits"}` : "Find cafes"}</span>
+                </Link>
               </li>
             ))}
           </ul>
         </section>
 
-        <aside className="flex flex-col gap-4">
+        <aside className="flex flex-col gap-4 max-lg:order-first">
+          <StreakCard checkinDates={checkins.map((c) => c.created_at)} />
+          <PushSettings />
           <section className="flex flex-col gap-3 rounded-3xl bg-surface-2 p-6" aria-label="Coffee personality">
             <p className="caption-3 tracking-wide text-accent uppercase">Your coffee personality</p>
             <p className="heading-5">{p.persona}</p>
@@ -138,7 +148,32 @@ export default async function PassportPage({ searchParams }: { searchParams: SP 
         </aside>
       </div>
 
-      <section className="mx-auto max-w-6xl px-4 pt-8" aria-labelledby="history-heading">
+      <section className="mx-auto max-w-6xl px-4 pt-8" aria-labelledby="badges-heading">
+        <div className="flex items-end justify-between gap-4">
+          <h2 id="badges-heading" className="flex items-center gap-2 heading-6">
+            <MedalIcon className="size-5 text-accent" weight="fill" /> Badges
+          </h2>
+        </div>
+        <BadgeGrid serverBadges={badges} checkinDates={checkins.map((c) => c.created_at)} />
+      </section>
+
+      <section id="saved" className="mx-auto max-w-6xl scroll-mt-24 px-4 pt-12" aria-labelledby="saved-heading">
+        <h2 id="saved-heading" className="flex items-center gap-2 heading-6">
+          <BookmarkSimpleIcon className="size-5 text-accent" weight="fill" /> Your work spots
+        </h2>
+        {saved.length ? (
+          <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {saved.map((c) => (
+              <CafeCard key={c.id} cafe={c} />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 rounded-2xl bg-surface-1 px-4 py-6 body-6 text-muted">
+            Tap <span className="text-fg">Save to your spots</span> on any cafe page to keep your favorites here.
+          </p>
+        )}
+      </section>
+      <section className="mx-auto max-w-6xl px-4 pt-12" aria-labelledby="history-heading">
         <h2 id="history-heading" className="heading-6">
           Recent check ins
         </h2>

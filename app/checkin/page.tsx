@@ -85,7 +85,7 @@ export default async function CheckinPage({ searchParams }: { searchParams: SP }
               <span className="line-clamp-1">{cafe.address ?? areaName(cafe.area)}</span>
             </p>
           </div>
-          <Button asChild variant="outline" size="sm" className="shrink-0 max-sm:size-10 max-sm:p-0">
+          <Button asChild variant="outline" size="sm" className="shrink-0 max-sm:size-11 max-sm:p-0">
             <Link href="/cafes?checkin=1" aria-label="Not here? Change cafe">
               <ArrowsLeftRightIcon className="size-4" />
               <span className="hidden sm:inline">Not here? Change</span>

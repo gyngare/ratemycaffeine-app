@@ -23,7 +23,7 @@ export default function BackLink({ href, label, className }: { href: string; lab
         }
       }}
       className={cn(
-        "group inline-flex w-fit items-center gap-2 rounded-full py-1 pr-2 caption-1 text-muted transition-colors duration-300 ease-base hover:text-fg",
+        "group inline-flex w-fit items-center gap-2 rounded-full py-1 pr-2 tap caption-1 text-muted transition-colors duration-300 ease-base hover:text-fg",
         className
       )}
     >

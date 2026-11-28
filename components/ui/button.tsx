@@ -16,10 +16,10 @@ const buttonVariants = cva(
         accent: "bg-accent text-accent-fg hover:opacity-90",
       },
       size: {
-        sm: "px-3 py-2 button-sm",
-        md: "px-3 py-2 button-md",
+        sm: "px-3 py-2 button-sm pointer-coarse:min-h-11",
+        md: "px-3 py-2 button-md pointer-coarse:min-h-11",
         lg: "px-6 py-3 button-lg",
-        icon: "size-10",
+        icon: "size-10 pointer-coarse:size-11",
       },
     },
     defaultVariants: { variant: "primary", size: "md" },

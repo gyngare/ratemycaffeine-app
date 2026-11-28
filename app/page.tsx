@@ -6,8 +6,7 @@ import {
   MapPinIcon,
   StorefrontIcon,
   TrophyIcon,
-  WifiHighIcon,
-} from "@phosphor-icons/react/ssr";
+  WifiHighIcon, CrosshairIcon, SwordIcon } from "@phosphor-icons/react/ssr";
 
 import { Button } from "@/components/ui/button";
 import AnimatedWord from "@/components/site/animated-word";
@@ -17,7 +16,8 @@ import HowItWorks from "@/components/site/how-it-works";
 import PhotoStrips from "@/components/site/photo-strips";
 import Reveal from "@/components/site/reveal";
 import TaglineReveal from "@/components/site/tagline-reveal";
-import { stats } from "@/lib/data";
+import WeeklyStrip from "@/components/site/weekly-strip";
+import { stats, weeklyHighlights } from "@/lib/data";
 import { AREAS } from "@/lib/areas";
 
 export const revalidate = 300;
@@ -35,8 +35,8 @@ const BENEFITS = [
   },
   {
     icon: <LightningIcon />,
-    title: "Five seconds to contribute",
-    body: "Pick the cafe you are sitting in, tap a rating, answer three yes or no questions. Done.",
+    title: "A minute to contribute",
+    body: "Pick the cafe you are sitting in, tap a rating, answer three yes or no questions. Add a photo if you like.",
   },
   {
     icon: <MapPinIcon />,
@@ -84,7 +84,7 @@ function PrimaryCta() {
 }
 
 export default async function Home() {
-  const s = await stats();
+  const [s, weekly] = await Promise.all([stats(), weeklyHighlights()]);
 
   return (
     <>
@@ -104,24 +104,37 @@ export default async function Home() {
       />
 
       {/* Hero */}
-      <section className="mx-auto flex max-w-6xl flex-col items-center px-4 pt-40 pb-12 text-center md:pt-48">
-        <p className="mb-6 rounded-full border border-line px-3 py-2 caption-4 text-muted">
+      <section className="mx-auto flex max-w-6xl flex-col items-center px-4 pt-28 pb-12 text-center md:pt-48">
+        <p className="mb-4 rounded-full border border-line px-3 py-2 caption-4 text-muted md:mb-6">
           Now live in Jakarta Selatan
         </p>
         <h1 className="max-w-[680px] heading-3 text-hero md:heading-1">
           Find a <AnimatedWord /> cafe <br className="hidden md:block" />
           to work from in Jakarta
         </h1>
-        <p className="mt-6 max-w-[680px] body-3 text-muted md:title-2 md:font-normal">
+        <p className="mt-4 max-w-[680px] body-3 text-muted md:mt-6 md:title-2 md:font-normal">
           Wifi, plug and noise scores for cafes across Jakarta Selatan, rated by the people who actually worked
           there.
         </p>
-        <div className="mt-8">
-          <PrimaryCta />
+        {/* One clear first action for someone standing in Jakarta with a phone: find the nearest good cafe. */}
+        <div className="mt-8 flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:gap-3">
+          <Button asChild size="lg" className="w-full sm:w-auto">
+            <Link href="/cafes?near=1">
+              <CrosshairIcon className="size-5" />
+              Find a cafe near me
+            </Link>
+          </Button>
+          <Button asChild size="lg" variant="secondary" className="w-full sm:w-auto">
+            <Link href="/battle">
+              <SwordIcon className="size-5" />
+              Play today&apos;s battle
+            </Link>
+          </Button>
         </div>
-        {s.cafes > 0 && (
+        {/* Small numbers read as an empty site, so the counter appears once there is real activity. */}
+        {s.cafes >= 10 && (
           <p className="mt-6 caption-2 text-subtle">
-            <span className="text-fg tabular-nums">{s.cafes.toLocaleString("en")}</span> cafes scored
+            <span className="text-fg tabular-nums">{s.cafes.toLocaleString("en")}</span> {s.cafes === 1 ? "cafe" : "cafes"} rated
             {s.votes > 0 && (
               <>
                 {" "}· <span className="text-fg tabular-nums">{Math.round(s.votes).toLocaleString("en")}</span> drink votes
@@ -132,6 +145,8 @@ export default async function Home() {
       </section>
 
       <PhotoStrips />
+
+      <WeeklyStrip h={weekly} className="py-16" />
 
       <TaglineReveal text="Good wifi, a free plug and a table nobody rushes you off. That is what we rank, cafe by cafe." />
 

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 type Row = { name: string; category: Category; price: string };
 const field =
-  "w-full rounded-full border bg-surface-2 px-4 py-3 body-6 placeholder:text-subtle focus-visible:border-accent focus-visible:outline-none";
+  "w-full rounded-full border bg-surface-2 px-4 py-3 body-input placeholder:text-subtle focus-visible:border-accent focus-visible:outline-none";
 
 export default function ClaimForm({ cafeId, cafeName }: { cafeId: string; cafeName: string }) {
   const [ownerName, setOwnerName] = useState("");

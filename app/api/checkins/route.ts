@@ -4,6 +4,7 @@ import { createCheckin, getCafe, userCheckins } from "@/lib/data";
 import { currentEmail } from "@/lib/auth";
 import { Answers, readCheckinRequest } from "@/lib/checkin-request";
 import { rateLimit } from "@/lib/rate-limit";
+import { refreshCafeList } from "@/lib/cafe-cache";
 
 const Body = Answers.extend({ cafeId: z.string().min(1) });
 
@@ -12,7 +13,7 @@ const COOLDOWN_MS = 3 * 60 * 60 * 1000;
 export async function POST(req: Request) {
   const email = await currentEmail();
   if (!email) return NextResponse.json({ error: "Sign in to check in." }, { status: 401 });
-  if (!rateLimit(`checkin:${email}`, 10)) {
+  if (!(await rateLimit(`checkin:${email}`, 10))) {
     return NextResponse.json({ error: "Too many check ins in a minute. Try again shortly." }, { status: 429 });
   }
 
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { photoSaved } = await createCheckin({
+  const { photoSaved, id } = await createCheckin({
     userEmail: email,
     cafeId: cafe.id,
     drinkId: b.drinkId ?? null,
@@ -47,5 +48,6 @@ export async function POST(req: Request) {
     quietOk: b.quietOk,
     photo: body.photo,
   });
-  return NextResponse.json({ ok: true, cafeName: cafe.name, photoSaved });
+  refreshCafeList();
+  return NextResponse.json({ ok: true, id, cafeName: cafe.name, photoSaved });
 }
